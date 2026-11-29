@@ -22,7 +22,7 @@ helm_chart_version:
   traefik:
     ref: traefik/traefik
     repository: https://traefik.github.io/charts
-    version: 42.4.3
+    version: 43.0.0
   cert-manager:
     ref: jetstack/cert-manager
     repository: https://charts.jetstack.io
