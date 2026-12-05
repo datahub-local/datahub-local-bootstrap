@@ -5,8 +5,8 @@ traefik_helm_values:
     kind: DaemonSet
 
   service:
-    type: ClusterIP
-    externalTrafficPolicy: "Local"
+    spec:
+      type: ClusterIP
 
   hostNetwork: true
 
