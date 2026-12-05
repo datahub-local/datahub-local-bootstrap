@@ -94,7 +94,7 @@ security_oauth2_proxy_helm_values: # https://github.com/oauth2-proxy/manifests/b
     provider-display-name: "Github"
     oidc-issuer-url: https://security-dex.{{ gateway_hostname }}/dex
     redirect-url: https://security-oauth2.{{ gateway_hostname }}/oauth2/callback
-    skip-provider-button: false
+    skip-provider-button: true
     approval-prompt: auto
 
     code-challenge-method: S256
