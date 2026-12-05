@@ -14,8 +14,6 @@ security_github_organizations_mapped: |
   {% endif %}
   {% endfor %}
 
-security_static_users: ""
-
 security_ip_white_list:
   - 127.0.0.1/32
   - 10.42.0.0/16
@@ -57,13 +55,8 @@ security_dex_helm_values:
 
     staticClients: "{{ (security_dex_helm_values_default_clients | from_yaml) + (security_dex_extra_clients | from_yaml) }}"
 
-    staticPasswords: "{{ security_static_users | from_yaml }}"
-
-    enablePasswordDB: true
-
     oauth2:
       skipApprovalScreen: true
-      passwordConnector: local
 
     connectors:
       - type: github
