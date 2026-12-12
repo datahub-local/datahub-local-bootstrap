@@ -3,10 +3,10 @@ name = "datahub-local-bootstrap"
 version = "0.1.0"
 description = "Bootstrap a Kubernetes cluster via Ansible for deploying DataHub.local"
 authors = [{ name = "Alvaro Santos Andres", email = "alvsanand@gmail.com" }]
-requires-python = "<4.0,>=3.12"
+requires-python = "<4.0,>=3.13"
 readme = "README.md"
 dependencies = [
-    "ansible==14.7.0",
+    "ansible==15.1.0",
     "kubernetes==37.0.3",
 ]
 
