@@ -2,7 +2,7 @@ helm_chart_version:
   argo-cd:
     ref: argo/argo-cd
     repository: https://argoproj.github.io/argo-helm
-    version: 10.20.9
+    version: 10.20.12
   dex:
     ref: dex/dex
     repository: https://charts.dexidp.io
@@ -22,15 +22,15 @@ helm_chart_version:
   traefik:
     ref: traefik/traefik
     repository: https://traefik.github.io/charts
-    version: 43.2.0
+    version: 43.3.1
   cert-manager:
     ref: jetstack/cert-manager
     repository: https://charts.jetstack.io
-    version: v1.21.3
+    version: v1.22.0
   longhorn:
     ref: longhorn/longhorn
     repository: https://charts.longhorn.io
-    version: 1.13.0
+    version: 1.13.1
   nfs-subdir-external-provisioner:
     ref: nfs-subdir-external-provisioner/nfs-subdir-external-provisioner
     repository: https://kubernetes-sigs.github.io/nfs-subdir-external-provisioner
