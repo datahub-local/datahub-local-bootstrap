@@ -18,7 +18,7 @@ helm_chart_version:
   external-secrets:
     ref: external-secrets/external-secrets
     repository: https://charts.external-secrets.io
-    version: 2.15.0
+    version: 3.0.0
   traefik:
     ref: traefik/traefik
     repository: https://traefik.github.io/charts
