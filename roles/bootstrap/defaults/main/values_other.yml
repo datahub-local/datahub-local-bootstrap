@@ -42,6 +42,10 @@ argocd_helm_values:
     domain: "automation-argo-cd.{{ gateway_hostname }}"
     logging:
       level: "info"
+    # Keep all Argo CD components on the x86 workers; the orpi nodes are small.
+    nodeSelector:
+      kubernetes.io/arch: amd64
+      kubernetes.io/os: linux
   configs:
     params:
       application.namespaces: "{{ argocd_namespaces | join(', ') }}"
