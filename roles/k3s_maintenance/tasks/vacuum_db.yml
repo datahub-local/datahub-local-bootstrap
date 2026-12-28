@@ -16,6 +16,44 @@
           (ansible_facts.services['k3s.service'] | default({'state': 'stopped'})).state != 'running'
         fail_msg: "K3s must be stopped before vacuuming the datastore"
 
+    - name: Back up kine sqlite datastore before vacuum
+      when: k3s_maintenance_backup_db
+      block:
+        - name: Ensure datastore backup directory exists
+          ansible.builtin.file:
+            path: "{{ k3s_maintenance_backup_dir }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0700"
+
+        - name: Set datastore backup path
+          ansible.builtin.set_fact:
+            k3s_maintenance_backup_path: >-
+              {{ k3s_maintenance_backup_dir }}/{{ k3s_maintenance_db_path | basename }}.{{
+              now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}.bak
+
+        - name: Copy kine sqlite datastore to backup
+          ansible.builtin.command:
+            argv:
+              - python3
+              - -c
+              - |
+                import sqlite3, sys
+                src = sqlite3.connect(sys.argv[1], timeout=60)
+                dst = sqlite3.connect(sys.argv[2])
+                with dst:
+                    src.backup(dst)
+                dst.close()
+                src.close()
+              - "{{ k3s_maintenance_db_path }}"
+              - "{{ k3s_maintenance_backup_path }}"
+          changed_when: true
+
+        - name: Report datastore backup location
+          ansible.builtin.debug:
+            msg: "Datastore backed up to {{ k3s_maintenance_backup_path }}"
+
     - name: Get datastore size before vacuum
       ansible.builtin.shell:
         cmd: "du -h {{ k3s_maintenance_db_path }}*"

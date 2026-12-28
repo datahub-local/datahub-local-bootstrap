@@ -24,18 +24,8 @@
       with_items: "{{ required_packages }}"
 
 - name: Update packages
-  block:
-    - name: Upgrade all packages on debian servers
-      apt: upgrade=yes force_apt_get=yes
-      when: ansible_os_family == 'Debian' and os_upgrade
-
-    - name: Upgrade all packages on arch servers
-      pacman: update_cache=yes upgrade=yes
-      when: ansible_os_family == 'Archlinux' and os_upgrade
-
-    - name: Upgrade all packages on redhat servers
-      yum: name=* state=latest
-      when: ansible_os_family == 'RedHat' and os_upgrade
+  ansible.builtin.import_tasks: update_packages.yml
+  when: os_upgrade
 
 - name: Check if a reboot is needed on all servers
   register: reboot_required_file

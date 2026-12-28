@@ -1,4 +1,14 @@
 ---
+- name: Update node packages
+  ansible.builtin.include_role:
+    name: prereq
+    tasks_from: update_packages
+
+- name: Check if a reboot is required after package updates
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: k3s_upgrade_reboot_required_file
+
 # with_fileglob doesn't work with remote_src, it tries to find the file on the
 # local control-plane instead of the remote host. Shell supports wildcards.
 - name: Save current K3s service
@@ -37,13 +47,34 @@
     k3s_maintenance_prune_helm_secrets: false
   when: "k3s_upgrade_maintenance_enabled and 'server' in group_names"
 
+- name: Ensure K3s service is enabled before reboot
+  ansible.builtin.systemd:
+    name: "{{ 'k3s' if 'server' in group_names else 'k3s-agent' }}"
+    enabled: true
+    daemon_reload: true
+  when: k3s_upgrade_reboot_required_file.stat.exists
+
+# A reboot applies both the new packages and the new K3s version, so skip the
+# separate service restart when one is needed.
+- name: Reboot node to apply package and K3s updates
+  ansible.builtin.reboot:
+    msg: "Reboot initiated by Ansible to apply package and K3s updates"
+    connect_timeout: 5
+    reboot_timeout: 600
+    pre_reboot_delay: 0
+    post_reboot_delay: 30
+    test_command: uptime
+  when: k3s_upgrade_reboot_required_file.stat.exists
+
 - name: Restart K3s service [server]
   ansible.builtin.systemd:
     state: restarted
     daemon_reload: true
     enabled: true
     name: k3s
-  when: "'server' in group_names"
+  when:
+    - "'server' in group_names"
+    - not k3s_upgrade_reboot_required_file.stat.exists
 
 - name: Restart K3s service [agent]
   ansible.builtin.systemd:
@@ -51,4 +82,6 @@
     daemon_reload: true
     enabled: true
     name: k3s-agent
-  when: "'agent' in group_names"
+  when:
+    - "'agent' in group_names"
+    - not k3s_upgrade_reboot_required_file.stat.exists

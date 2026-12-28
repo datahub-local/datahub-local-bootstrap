@@ -91,7 +91,12 @@ Note that adding a **server** node requires the cluster to be already running in
 
 ## Upgrading
 
-A playbook is provided to upgrade K3s on all nodes in the cluster. To use it, update `k3s_version` with the desired version in `inventory.yml` and run:
+A playbook is provided to upgrade K3s on all nodes in the cluster. It prunes Helm release-history
+secrets, then upgrades K3s one server at a time and finally one agent at a time. Each node updates
+its OS packages first; when a reboot is required, that reboot replaces the separate K3s restart so
+the node is only restarted once. While each server is stopped, the kine sqlite datastore is backed
+up to `/var/backups/k3s/` and vacuumed. To use it, update `k3s_version` with the desired version in
+`inventory.yml` and run:
 
 ```bash
 uv run ansible-playbook playbook/upgrade.yml -i inventory.yml
@@ -183,7 +188,10 @@ uv run ansible-playbook playbook/maintenance.yml -i inventory.yml --tags prune-r
 uv run ansible-playbook playbook/maintenance.yml -i inventory.yml --tags only-vacuum
 ```
 
-A bare run does both, and the vacuum half stops and starts k3s on every server in turn.
+A bare run does both, and the vacuum half stops and starts k3s on every server in turn. Before
+vacuuming, the kine sqlite datastore is copied to `k3s_maintenance_backup_dir`
+(`/var/backups/k3s` by default) through SQLite's backup API, so the backup includes any WAL
+contents; set `k3s_maintenance_backup_db: false` to skip the copy.
 
 The prune keeps `k3s_maintenance_helm_history_keep` revisions of each release (one, so the
 rollback target it gives up is one `helm rollback`) and is installed as

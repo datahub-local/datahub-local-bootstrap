@@ -29,5 +29,10 @@ k3s_maintenance_prune_on_calendar: "*-*-* 03:20:00"
 k3s_maintenance_vacuum_db: true
 k3s_maintenance_db_path: "{{ k3s_location }}/server/db/state.db"
 
+# Back up the kine sqlite datastore before VACUUM. The copy is written through
+# SQLite's backup API while K3s is stopped, so any WAL contents are included.
+k3s_maintenance_backup_db: true
+k3s_maintenance_backup_dir: /var/backups/k3s
+
 # Remove unused container images from the node. Requires K3s to be running.
 k3s_maintenance_prune_images: false
