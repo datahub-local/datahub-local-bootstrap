@@ -183,10 +183,18 @@ argocd_helm_values:
         enabled: "{{ enable_service_monitors | bool }}"
   controller:
     env:
-      # The single SQLite control plane needs Argo CD's cache rebuild to fit
-      # within kube-apiserver's 60s request timeout; list resources two at a time.
+      # The SQLite control plane has a ~6 MB Secret LIST; list without paging so
+      # it can use the watch cache, serialize lists, and retry slow ones.
       - name: ARGOCD_CLUSTER_CACHE_LIST_SEMAPHORE
-        value: "2"
+        value: "1"
+      - name: ARGOCD_CLUSTER_CACHE_LIST_PAGE_SIZE
+        value: "0"
+      - name: ARGOCD_CLUSTER_CACHE_RESYNC_DURATION
+        value: "24h"
+      - name: ARGOCD_CLUSTER_CACHE_ATTEMPT_LIMIT
+        value: "3"
+      - name: ARGOCD_CLUSTER_CACHE_RETRY_USE_BACKOFF
+        value: "true"
     metrics:
       enabled: "{{ enable_service_monitors | bool }}"
       serviceMonitor:
