@@ -208,9 +208,8 @@ uv run ansible -i inventory.yml datahublocal-orpi-0 -b -m shell -a "systemctl st
 kubectl get secrets -A -l owner=helm -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name'
 ```
 
-Note that the prune must run where a kubeconfig resolves: the systemd unit reads
-`/etc/rancher/k3s/k3s.yaml` as root, while an interactive shell on the node may have
-`KUBECONFIG` pointing at a user kubeconfig instead.
+The prune script pins `/etc/rancher/k3s/k3s.yaml`, so it works even when `KUBECONFIG`
+points at a different kubeconfig.
 
 ## Other commands
 

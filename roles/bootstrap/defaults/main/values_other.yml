@@ -178,6 +178,11 @@ argocd_helm_values:
       serviceMonitor:
         enabled: "{{ enable_service_monitors | bool }}"
   controller:
+    env:
+      # The single SQLite control plane needs Argo CD's cache rebuild to fit
+      # within kube-apiserver's 60s request timeout; list resources two at a time.
+      - name: ARGOCD_CLUSTER_CACHE_LIST_SEMAPHORE
+        value: "2"
     metrics:
       enabled: "{{ enable_service_monitors | bool }}"
       serviceMonitor:
