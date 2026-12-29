@@ -342,6 +342,14 @@ argocd_helm_values:
 
           helmfile "${PARAMS[@]}" 2>> "$LOG_FILE" > "$YAML_FILE" && cat "$YAML_FILE" || exit 1
 
+keda_enabled: true
+keda_helm_values:
+  # KEDA's chart defaults --disable-compression=true. Its cache lists all
+  # Secrets on start; uncompressed that overloads the kube-apiserver and the
+  # 5s leader-election lease renewal times out, so keep client compression on.
+  operator:
+    disableCompression: false
+
 k8s_device_plugin_enabled: false
 k8s_device_plugin_helm_values:
   runtimeClassName: nvidia

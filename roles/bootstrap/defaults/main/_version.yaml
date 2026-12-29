@@ -43,6 +43,10 @@ helm_chart_version:
     ref: oauth2-proxy/oauth2-proxy
     repository: https://oauth2-proxy.github.io/manifests
     version: 10.7.4
+  keda:
+    ref: kedacore/keda
+    repository: https://kedacore.github.io/charts
+    version: 2.21.2
   snapshot-controller:
     ref: piraeus-charts/snapshot-controller
     repository: https://piraeus.io/helm-charts

@@ -76,6 +76,11 @@
   tags: only-nfs-subdir-external-provisioner
   when: "nfs_external_provisioner_enabled"
 
+- name: keda
+  ansible.builtin.import_tasks: other/keda.yml
+  tags: only-keda
+  when: "keda_enabled"
+
 - name: argocd
   ansible.builtin.import_tasks: other/argocd.yml
   tags: only-argocd
