@@ -47,6 +47,10 @@ helm_chart_version:
     ref: kedacore/keda
     repository: https://kedacore.github.io/charts
     version: 2.21.2
+  keda-add-ons-http:
+    ref: kedacore/keda-add-ons-http
+    repository: https://kedacore.github.io/charts
+    version: 0.16.0
   snapshot-controller:
     ref: piraeus-charts/snapshot-controller
     repository: https://piraeus.io/helm-charts

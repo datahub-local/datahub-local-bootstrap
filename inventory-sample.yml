@@ -171,5 +171,5 @@ bootstrap:
     # argocd_api_token_issued_at: 1735689600 # "iat"/"nbf" claim of the token, change it to rotate the token.
     # argocd_api_token_secret_name: argocd-api-token # Secret created in the automation namespace holding the token.
 
-    # keda_enabled: true # false if we want to disable KEDA installation.
+    # keda_enabled: true # false if we want to disable KEDA and its HTTP add-on installation.
     # k8s_device_plugin_enabled: true # false if we want to disable NVIDIA device plugin installation.

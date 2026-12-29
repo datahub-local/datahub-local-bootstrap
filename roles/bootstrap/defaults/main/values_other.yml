@@ -350,6 +350,24 @@ keda_helm_values:
   operator:
     disableCompression: false
 
+keda_http_helm_values:
+  # Keep a single operator, scaler and interceptor: the workloads are idle most
+  # of the day and one interceptor replica is enough for this cluster.
+  operator:
+    replicas: 1
+  scaler:
+    replicas: 1
+  interceptor:
+    replicas:
+      min: 1
+      max: 1
+    # Cold starts include a JVM boot (Stirling-PDF) and Open WebUI startup, so
+    # hold requests long enough for readiness instead of returning 504.
+    readinessTimeout: 180s
+    responseHeaderTimeout: 180s
+    coldStart:
+      maxPendingRequests: 50
+
 k8s_device_plugin_enabled: false
 k8s_device_plugin_helm_values:
   runtimeClassName: nvidia

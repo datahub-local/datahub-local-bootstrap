@@ -9,3 +9,14 @@
     release_namespace: kube-system
     values: "{{ keda_helm_values }}"
     context: "{{ k3s_context_name }}"
+
+- name: KEDA HTTP add-on - Install chart
+  kubernetes.core.helm:
+    name: keda-add-ons-http
+    chart_ref: kedacore/keda-add-ons-http
+    chart_version: "{{ helm_chart_version['keda-add-ons-http']['version'] }}"
+    create_namespace: true
+    force: "{{ helm_force_update }}"
+    release_namespace: kube-system
+    values: "{{ keda_http_helm_values }}"
+    context: "{{ k3s_context_name }}"
