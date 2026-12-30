@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Prune node-local container images while keeping the cached ones useful.
+
+Always keep:
+  - images referenced by a running container;
+  - the newest tagged version of every repository;
+  - pinned images;
+  - images used within the retention window.
+
+Every other image is removed once its last use is older than the retention
+window ({{ k3s_image_prune_retention_days }} days). The last-use time is tracked in
+the state file; images never seen there start from their local containerd config
+blob timestamp.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+
+K3S = "{{ bin_dir }}/k3s"
+CONTENT_BLOBS = "{{ k3s_location }}/agent/containerd/io.containerd.content.v1.content/blobs/sha256"
+RETENTION_DAYS = {{ k3s_image_prune_retention_days }}
+STATE_FILE = "{{ k3s_image_prune_state_file }}"
+STATE_VERSION = 1
+
+NON_VERSION_TAGS = {
+    "latest", "stable", "main", "master", "edge", "nightly", "current", "dockerize",
+}
+
+
+def run(args):
+    return subprocess.run(args, capture_output=True, text=True)
+
+
+def check_output(args):
+    proc = run(args)
+    if proc.returncode != 0:
+        raise RuntimeError(
+            "{} failed ({}): {}".format(" ".join(args), proc.returncode, proc.stderr.strip())
+        )
+    return proc.stdout
+
+
+def parse_timestamp(value):
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)):
+        return value / 1e9 if value > 1e12 else float(value)
+    text = str(value).strip()
+    if text.isdigit():
+        number = int(text)
+        return number / 1e9 if number > 1e12 else float(number)
+    match = re.match(
+        r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$",
+        text,
+    )
+    if not match:
+        return None
+    base, fraction, zone = match.groups()
+    fraction = (fraction or "")[:6].ljust(6, "0")
+    zone = "+00:00" if not zone or zone == "Z" else zone
+    return datetime.fromisoformat("{}.{}{}".format(base, fraction, zone)).timestamp()
+
+
+def format_timestamp(value):
+    return datetime.fromtimestamp(value, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def image_blob_path(image_id):
+    digest = image_id.split(":", 1)[-1]
+    return os.path.join(CONTENT_BLOBS, digest)
+
+
+def image_created_epoch(image_id, cache):
+    if image_id in cache:
+        return cache[image_id]
+    created = None
+    try:
+        with open(image_blob_path(image_id), "r", encoding="utf-8") as handle:
+            config = json.load(handle)
+        created = parse_timestamp(config.get("created"))
+    except (OSError, ValueError, AttributeError):
+        pass
+    if created is None:
+        try:
+            data = json.loads(check_output([K3S, "crictl", "inspecti", "-o", "json", image_id]))
+            created = parse_timestamp(
+                data.get("info", {}).get("imageSpec", {}).get("created")
+            )
+        except (RuntimeError, ValueError, AttributeError):
+            created = None
+    cache[image_id] = created
+    return created
+
+
+def local_pull_epoch(image_id, now):
+    try:
+        return min(os.path.getmtime(image_blob_path(image_id)), now)
+    except OSError:
+        return None
+
+
+def version_key(tag):
+    if tag.lower() in NON_VERSION_TAGS:
+        return None
+    numbers = re.findall(r"\d+", tag)
+    if not numbers:
+        return None
+    return tuple(int(number) for number in numbers)
+
+
+def split_reference(reference):
+    slash = reference.rfind("/")
+    colon = reference.rfind(":")
+    if colon > slash:
+        return reference[:colon], reference[colon + 1:]
+    return reference, ""
+
+
+def latest_images(images, created_cache):
+    """Return the image ids that are the newest version of a repository."""
+    latest = {}
+    for image in images:
+        image_id = image["id"]
+        for reference in image.get("repoTags") or []:
+            repository, tag = split_reference(reference)
+            if not tag:
+                continue
+            current = latest.get(repository)
+            if current is None:
+                latest[repository] = (image_id, tag)
+                continue
+            if current[0] == image_id:
+                continue
+            candidate_version = version_key(tag)
+            current_version = version_key(current[1])
+            if candidate_version is not None or current_version is not None:
+                if candidate_version is None:
+                    newer = False
+                elif current_version is None:
+                    newer = True
+                else:
+                    newer = candidate_version > current_version
+            else:
+                candidate_created = image_created_epoch(image_id, created_cache) or 0
+                current_created = image_created_epoch(current[0], created_cache) or 0
+                if candidate_created != current_created:
+                    newer = candidate_created > current_created
+                else:
+                    newer = tag > current[1]
+            if newer:
+                latest[repository] = (image_id, tag)
+    return {image_id for image_id, _ in latest.values()}, latest
+
+
+def container_usage(now):
+    ids = [
+        line.strip()
+        for line in check_output([K3S, "crictl", "ps", "-a", "-q"]).splitlines()
+        if line.strip()
+    ]
+    usage = {}
+    running = set()
+    for offset in range(0, len(ids), 100):
+        chunk = ids[offset:offset + 100]
+        data = json.loads(check_output([K3S, "crictl", "inspect", "-o", "json"] + chunk))
+        if isinstance(data, dict):
+            data = [data]
+        for item in data:
+            status = item.get("status") or {}
+            image_id = status.get("imageId")
+            if not image_id:
+                continue
+            if status.get("state") == "CONTAINER_RUNNING":
+                usage[image_id] = max(usage.get(image_id, 0), now)
+                running.add(image_id)
+                continue
+            timestamps = [
+                parse_timestamp(status.get(field))
+                for field in ("createdAt", "startedAt", "finishedAt")
+            ]
+            last_used = max((ts for ts in timestamps if ts is not None), default=None)
+            if last_used is not None:
+                usage[image_id] = max(usage.get(image_id, 0), last_used)
+    return usage, running
+
+
+def save_state(path, state):
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+    temporary = path + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump({"version": STATE_VERSION, "last_used": state}, handle, sort_keys=True)
+        handle.write("\n")
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+def read_state(path):
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            raw = json.load(handle)
+        data = raw.get("last_used", {}) if isinstance(raw, dict) else {}
+        if not isinstance(data, dict):
+            raise ValueError("last_used is not an object")
+        return {str(key): float(value) for key, value in data.items()}
+    except (OSError, ValueError, TypeError) as exc:
+        raise RuntimeError("cannot read state file {}: {}".format(path, exc))
+
+
+def image_reference_label(image):
+    references = list(image.get("repoTags") or []) + list(image.get("repoDigests") or [])
+    if references:
+        return ", ".join(references)
+    return image.get("id", "<unknown>")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Prune old node-local container images")
+    parser.add_argument("--dry-run", action="store_true", help="print actions without deleting images")
+    args = parser.parse_args()
+
+    now = time.time()
+    cutoff = now - RETENTION_DAYS * 86400
+    created_cache = {}
+    images = json.loads(check_output([K3S, "crictl", "images", "-o", "json"])).get("images", [])
+    usage, running = container_usage(now)
+    state = read_state(STATE_FILE)
+    latest_ids, _ = latest_images(images, created_cache)
+
+    new_state = {}
+    candidates = []
+    for image in images:
+        image_id = image["id"]
+        last_used = max(state.get(image_id, 0), usage.get(image_id, 0)) or None
+        if last_used is None:
+            last_used = local_pull_epoch(image_id, now) or now
+        last_used = min(last_used, now)
+        new_state[image_id] = last_used
+
+        if image.get("pinned") or image_id in latest_ids or image_id in running:
+            continue
+        if last_used <= cutoff:
+            candidates.append((last_used, image_id, image))
+
+    print(
+        "images={} latest_protected={} running={} prune_candidates={} retention_days={}".format(
+            len(images), len(latest_ids), len(running), len(candidates), RETENTION_DAYS
+        )
+    )
+
+    failures = 0
+    for last_used, image_id, image in sorted(candidates):
+        label = image_reference_label(image)
+        action = "would prune" if args.dry_run else "prune"
+        print(
+            "{} {} unused_since={} {}".format(
+                action, image_id, format_timestamp(last_used), label
+            )
+        )
+        if args.dry_run:
+            continue
+        proc = run([K3S, "crictl", "rmi", image_id])
+        if proc.returncode != 0:
+            failures += 1
+            print(
+                "error: failed to prune {}: {}".format(image_id, proc.stderr.strip()),
+                file=sys.stderr,
+            )
+        else:
+            new_state.pop(image_id, None)
+
+    if not args.dry_run:
+        save_state(STATE_FILE, new_state)
+
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

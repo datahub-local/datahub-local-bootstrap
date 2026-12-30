@@ -1,0 +1,10 @@
+---
+# Removes completed/failed Jobs and finished Pods older than the retention window
+# across every namespace. Kubelet/Argo hooks can leave finished hooks behind;
+# this keeps that backlog bounded independently of any single release.
+- name: Finished job pruner - Apply manifests
+  kubernetes.core.k8s:
+    state: present
+    definition: >-
+      {{ lookup('ansible.builtin.template', 'finished_job_pruner.yaml.j2', template_vars={}) | from_yaml_all | list }}
+    context: "{{ k3s_context_name }}"

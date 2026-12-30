@@ -1,0 +1,131 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: finished-job-pruner
+  namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: finished-job-pruner
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: finished-job-pruner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: finished-job-pruner
+subjects:
+  - kind: ServiceAccount
+    name: finished-job-pruner
+    namespace: kube-system
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: finished-job-pruner
+  namespace: kube-system
+spec:
+  schedule: "{{ finished_job_pruner_schedule }}"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 3600
+      template:
+        spec:
+          serviceAccountName: finished-job-pruner
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: pruner
+              image: "{{ finished_job_pruner_image }}"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              env:
+                - name: RETAIN_DAYS
+                  value: "{{ finished_job_pruner_retention_days }}"
+                - name: HOME
+                  value: /tmp
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  CUTOFF=$(( $(date -u +%s) - RETAIN_DAYS * 86400 ))
+                  WORK=$(mktemp -d)
+                  trap 'rm -rf "$WORK"' EXIT
+
+                  echo "pruning finished jobs/pods older than ${RETAIN_DAYS} days (cutoff $CUTOFF)" >&2
+
+                  kubectl get jobs --all-namespaces -o json > "$WORK/jobs.json"
+                  jq -r --argjson cutoff "$CUTOFF" '
+                    def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+                    .items[]
+                    | . as $job
+                    | ([ $job.status.conditions[]?
+                         | select(.status == "True" and (.type == "Complete" or .type == "Failed"))
+                         | .lastTransitionTime ] | first) as $finished
+                    | select($finished != null and (($finished | epoch) < $cutoff))
+                    | "\($job.metadata.namespace) \($job.metadata.name)"
+                  ' "$WORK/jobs.json" > "$WORK/old-jobs.txt"
+                  while read -r namespace name; do
+                    [ -n "$namespace" ] || continue
+                    echo "deleting job $namespace/$name" >&2
+                    kubectl delete job -n "$namespace" "$name" --ignore-not-found
+                  done < "$WORK/old-jobs.txt"
+
+                  kubectl get jobs --all-namespaces -o json > "$WORK/jobs.json"
+                  kubectl get pods --all-namespaces -o json > "$WORK/pods.json"
+                  jq -r --argjson cutoff "$CUTOFF" --slurpfile jobs "$WORK/jobs.json" '
+                    def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+                    ($jobs[0].items | map(.metadata.uid)) as $job_uids
+                    | .items[]
+                    | . as $pod
+                    | select($pod.status.phase == "Succeeded" or $pod.status.phase == "Failed")
+                    | ([ $pod.status.containerStatuses[]?.state.terminated.finishedAt,
+                         $pod.status.initContainerStatuses[]?.state.terminated.finishedAt
+                       ] | map(select(. != null) | epoch) | max) as $finished
+                    | (if $finished == null then ($pod.metadata.creationTimestamp | epoch) else $finished end) as $finished_at
+                    | select($finished_at < $cutoff)
+                    | select(($pod.metadata.ownerReferences // [])
+                             | map(select(.kind == "Job" and (.uid as $u | $job_uids | index($u) != null)))
+                             | length == 0)
+                    | "\($pod.metadata.namespace) \($pod.metadata.name)"
+                  ' "$WORK/pods.json" > "$WORK/old-pods.txt"
+                  while read -r namespace name; do
+                    [ -n "$namespace" ] || continue
+                    echo "deleting pod $namespace/$name" >&2
+                    kubectl delete pod -n "$namespace" "$name" --ignore-not-found
+                  done < "$WORK/old-pods.txt"
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+          volumes:
+            - name: tmp
+              emptyDir: {}

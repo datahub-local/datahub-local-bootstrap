@@ -34,3 +34,8 @@ extra_volumes: {}
 os_upgrade: false
 required_directories: []
 wipe_data: false
+
+# Keep the newest tagged version of every image and any image used within this
+# many days; prune every other image once it has been unused for longer.
+k3s_image_prune_retention_days: 90
+k3s_image_prune_state_file: /var/lib/k3s-image-prune/state.json

@@ -371,3 +371,8 @@ keda_http_helm_values:
 k8s_device_plugin_enabled: false
 k8s_device_plugin_helm_values:
   runtimeClassName: nvidia
+
+finished_job_pruner_enabled: true
+finished_job_pruner_image: alpine/k8s:1.37.4
+finished_job_pruner_schedule: "30 3 * * *"
+finished_job_pruner_retention_days: 30

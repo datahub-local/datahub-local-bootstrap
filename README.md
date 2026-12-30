@@ -211,6 +211,18 @@ kubectl get secrets -A -l owner=helm -o custom-columns='NS:.metadata.namespace,N
 The prune script pins `/etc/rancher/k3s/k3s.yaml`, so it works even when `KUBECONFIG`
 points at a different kubeconfig.
 
+Each node also runs `{{ bin_dir }}/k3s-prune-images` from the `k3s-prune-images` daily cron
+(00:00, log under `/var/log/k3s-prune-images/`), installed by the `prereq` role. It keeps
+pinned images, images referenced by running containers, and the newest version of every
+tagged repository; every other image is pruned once it has not been used for
+`k3s_image_prune_retention_days` (90) days. Last-use timestamps are kept in
+`k3s_image_prune_state_file` (`/var/lib/k3s-image-prune/state.json`) so images used by
+scale-to-zero workloads survive the daily prune. To test without deleting anything:
+
+```bash
+uv run ansible -i inventory.yml k3s_cluster -b -a '/usr/local/bin/k3s-prune-images --dry-run'
+```
+
 ## Other commands
 
 Furthermore, there are other playbook that helps you to manage the cluster:

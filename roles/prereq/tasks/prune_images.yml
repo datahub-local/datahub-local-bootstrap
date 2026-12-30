@@ -1,0 +1,44 @@
+---
+- name: Configure container image pruning
+  become: true
+  block:
+    - name: Install container image prune script
+      ansible.builtin.template:
+        src: k3s-prune-images.py.j2
+        dest: "{{ bin_dir }}/k3s-prune-images"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Ensure container image prune log directory exists
+      ansible.builtin.file:
+        path: "/var/log/k3s-prune-images/"
+        owner: root
+        group: root
+        mode: "0755"
+        state: directory
+
+    - name: Schedule daily container image prune
+      ansible.builtin.cron:
+        name: "k3s-prune-images"
+        user: root
+        hour: "0"
+        minute: "0"
+        job: "{{ bin_dir }}/k3s-prune-images | multilog t s1048576 n5 '!tai64nlocal' /var/log/k3s-prune-images/ 2>&1"
+
+    # Older nodes carry an unmarked cron line from before Ansible added the
+    # #Ansible: marker; the cron module above cannot see it and would leave
+    # both jobs scheduled.
+    - name: Remove legacy destructive image prune cron entry
+      ansible.builtin.shell: |
+        set -euo pipefail
+        current="$(crontab -l 2>/dev/null || true)"
+        filtered="$(printf '%s\n' "$current" | grep -vF 'crictl rmi --prune' || true)"
+        if [ "$current" != "$filtered" ]; then
+          printf '%s\n' "$filtered" | crontab -
+          echo changed
+        fi
+      args:
+        executable: /bin/bash
+      register: prereq_k3s_prune_legacy_cron
+      changed_when: "'changed' in prereq_k3s_prune_legacy_cron.stdout"

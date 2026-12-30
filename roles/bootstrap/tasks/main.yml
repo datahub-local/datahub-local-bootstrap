@@ -86,6 +86,11 @@
   tags: only-argocd
   when: "argocd_enabled"
 
+- name: finished-job-pruner
+  ansible.builtin.import_tasks: other/finished_job_pruner.yml
+  tags: only-finished-job-pruner
+  when: "finished_job_pruner_enabled"
+
 - name: nvidia-k8s-device-plugin
   ansible.builtin.import_tasks: other/nvidia_device_plugin.yml
   tags: only-nvidia-k8s-device-plugin
