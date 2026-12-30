@@ -1,53 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    ":semanticCommits"
-  ],
-  "schedule": [
-    "* * * * 0,6"
-  ],
-  "automerge": false,
-  "prCreation": "immediate",
-  "automergeStrategy": "squash",
-  "forkProcessing": "enabled",
+  "extends": ["local>datahub-local/datahub-local-core//renovate-presets/default"],
   "ignorePaths": [
     "**/.devcontainer/**",
     "**/.github/**",
     "**/Dockerfile",
     "**/releases/**"
-  ],
-  "packageRules": [
-    {
-      "matchDatasources": [
-        "helm",
-        "docker"
-      ],
-      "matchUpdateTypes": [
-        "major",
-        "minor",
-        "patch"
-      ],
-      "lockFileMaintenance": {
-        "enabled": true
-      },
-      "groupName": "all Helm/Docker dependencies ({ { lookup (split (lowercase currentVersionTimestamp ) 't') 0 } })",
-      "groupSlug": "chore/all-helm"
-    },
-    {
-      "matchDatasources": [
-        "pypi"
-      ],
-      "matchUpdateTypes": [
-        "major",
-        "minor",
-        "patch"
-      ],
-      "lockFileMaintenance": {
-        "enabled": true
-      },
-      "groupName": "all Python dependencies ({ { lookup (split (lowercase releaseTimestamp) 't') 0 } })",
-      "groupSlug": "all-python"
-    }
   ],
   "customManagers": [
     {
